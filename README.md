@@ -1,6 +1,8 @@
 # swar-screen
 Instant AI voice recruiter for India's frontline workforce—conducts multilingual phone screens in seconds and auto-generates recruiter scorecards.
 
+**Live demo:** https://swar-screen.vercel.app
+
 ---
 
 This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
