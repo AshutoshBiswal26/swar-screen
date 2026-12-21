@@ -1,44 +1,38 @@
-# swar-screen
-Instant AI voice recruiter for India's frontline workforce—conducts multilingual phone screens in seconds and auto-generates recruiter scorecards.
+# SwarScreen
 
-**Live demo:** https://swar-screen.vercel.app
+Voice and text interviews for frontline hiring, with English and Hindi/Hinglish prompts.
 
----
+## Recruiter and candidate workflow
 
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+1. Create a recruiter account with a unique username and a password of at least 12 characters. Save these securely. There is no email recovery.
+2. Set the role, city and default language, then create the interview. Only share the candidate link shown in the dashboard. The URL includes the entire `#join/…` fragment.
+3. Candidates open the HTTPS link without an account, enter a name or ID, choose a language and answer three questions. Rule-based follow-ups are optional. Candidates can edit their responses before submitting.
+4. Sign in with the original recruiter account, open My interviews and refresh results. The owner can permanently close a link while retaining submitted responses.
 
-## Getting Started
+Speech features depend on the device and browser. The browser may process speech online. SwarScreen stores submitted text, not microphone recordings. Names, IDs and responses are self-reported. Review the responses manually.
 
-First, run the development server:
+## Setup
 
-```bash
+Use Node 22.14+ and run `npm ci`. For local development in PowerShell:
+
+```powershell
+$env:SWAR_LOCAL_DB = "memory://"
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Local PGlite memory resets on restart. To persist locally use a path under the ignored .swar-data directory. The original JSON demo links are not imported or available through the authenticated dashboard.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+For hosted environments connect a dedicated PostgreSQL database through the server-only DATABASE_URL or POSTGRES_URL environment variable. Use the provider's pooled TLS URL. Set it before deploying to Vercel. Never expose it with a NEXT_PUBLIC_ prefix. The app creates its swar_ tables on first request and requires DDL privileges. Production on Vercel disables local storage. Keep preview databases separate from production.
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+Recruiter registration is open. Database sessions expire after seven days. Closing a job does not delete candidate records. Set a retention and deletion process before collecting real candidate information. Do not use production credentials on local or untrusted preview builds.
 
-## Learn More
+## Testing
 
-To learn more about Next.js, take a look at the following resources:
+Run `npm run lint` and `npm run build`. Start a local server against an isolated test database, then run in a second PowerShell window:
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+```powershell
+$env:SWAR_TEST_URL = "http://127.0.0.1:3000"
+node --experimental-strip-types --test tests/interviews.mjs
+```
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
-
+The HTTP test creates synthetic accounts, a closed interview and two submissions. Without SWAR_TEST_URL only the follow-up tests run.
