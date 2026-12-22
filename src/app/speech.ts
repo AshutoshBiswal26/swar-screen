@@ -1,0 +1,148 @@
+import type { Post } from "./market";
+
+export const clean = (s: string) =>
+  s
+    .toLowerCase()
+    .replace(/[०-९]/g, (n) => String(n.charCodeAt(0) - 2406))
+    .replace(/[.,!?।₹]/g, "")
+    .trim()
+    .replace(/\s+/g, " ");
+const hindi: Record<string, string> = {
+  डिलीवरी: "delivery",
+  ड्राइवर: "driver",
+  वेयरहाउस: "warehouse",
+  सेल्स: "sales",
+  हैदराबाद: "hyderabad",
+  पुणे: "pune",
+  मुंबई: "mumbai",
+  बेंगलुरु: "bengaluru",
+  बैंगलोर: "bengaluru",
+  दिल्ली: "delhi",
+  चेन्नई: "chennai",
+  कोलकाता: "kolkata",
+  बेंगलुरू: "bengaluru",
+  हजार: "thousand",
+  हज़ार: "thousand",
+  hazaar: "thousand",
+  hazar: "thousand",
+  पच्चीस: "25",
+  बीस: "20",
+  तीस: "30",
+  पंद्रह: "15",
+  bangalore: "bengaluru",
+  bombay: "mumbai",
+  नाइट: "night",
+  डे: "day",
+  फ्रेशर: "fresher",
+  दो: "2",
+  एक: "1",
+  साल: "years",
+  saal: "years",
+  one: "1",
+  two: "2",
+  three: "3",
+  four: "4",
+  five: "5",
+  ten: "10",
+  fifteen: "15",
+  twenty: "20",
+  thirty: "30",
+  forty: "40",
+  fifty: "50",
+};
+const normalize = (s: string) =>
+  clean(s)
+    .split(" ")
+    .map((t) => (Object.prototype.hasOwnProperty.call(hindi, t) ? hindi[t] : t))
+    .join(" ");
+export const blank = { q: "", city: "", salary: "", years: "", shift: "" };
+export type Filters = typeof blank;
+export function parseSearch(input: string) {
+  const f = { ...blank };
+  let text = normalize(input).replace(
+    /\b(20|30|40|50) ([1-5]) thousand/g,
+    (_, a, b) => String(Number(a) + Number(b)) + " thousand",
+  );
+  text = text
+    .replace(/\b(\d+)\s*(?:years?|yrs?)\b/, (_, n) => {
+      f.years = n;
+      return " ";
+    })
+    .replace(/\b(\d+)\s*(thousand|k)\b|\b(\d{4,7})\b/, (_, a, _b, c) => {
+      f.salary = String(c || Number(a) * 1000);
+      return " ";
+    })
+    .replace(/no experience|freshers?|entry level|बिना अनुभव/g, () => {
+      f.years = "0";
+      return " ";
+    })
+    .replace(/\b(day|night|rotating|flexible)\b/, (_, s) => {
+      f.shift = s[0].toUpperCase() + s.slice(1);
+      return " ";
+    });
+  const ignore = new Set(
+    "i me my a an want find show search for in at near of with jobs job work looking need hiring please the rupees paying above over and salary month per minimum least experience shifts shift up to or more than mujhe mein me chahiye dikhao dhundo naukri ka ki ke liye se kam zyada वाली मुझे चाहिए में काम जॉब जॉब्स नौकरी दिखाओ की का के लिए से ऊपर रुपये सैलरी वेतन तक वाला चाहिए ढूंढो काम वाला वाले ढूंढिए रूपये".split(
+      " ",
+    ),
+  );
+  f.q = text
+    .split(/\s+/)
+    .filter((w) => w && !ignore.has(w))
+    .join(" ");
+  return f;
+}
+export function matches(j: Post, f: Filters) {
+  const hay = normalize([j.role, j.city, j.company, j.description].join(" "));
+  return (
+    normalize(f.q)
+      .split(/\s+/)
+      .every((s) => hay.includes(s)) &&
+    normalize(j.city).includes(normalize(f.city)) &&
+    j.salary >= Number(f.salary) &&
+    (f.years === "" || j.years <= Number(f.years)) &&
+    (!f.shift || f.shift === j.shift)
+  );
+}
+export function command(input: string) {
+  const s = clean(input);
+  if (
+    /^(confirm application|submit application|आवेदन भेजें|आवेदन भेजो|avedan bhejo|application bhejo|एप्लीकेशन भेजो)$/.test(
+      s,
+    )
+  )
+    return { type: "confirm" } as const;
+  if (/^(cancel|go back|रद्द करो|वापस)$/.test(s))
+    return { type: "cancel" } as const;
+  const m = s.match(
+    /^(apply|save|read)(?: for)?(?: (?:job|number|the))* (first|second|third|one|two|three|four|five|\d+)(?: job)?$|^(पहली|दूसरी|तीसरी|pehli|dusri|teesri|\d+)(?: नौकरी| जॉब| job)?(?: के लिए| में| पर)? (अप्लाई|आवेदन|apply|सेव|save|पढ़ो)(?: करो| karo)?$|^(अप्लाई|सेव) (?:जॉब )?(\d+)(?: करो)?$/,
+  );
+  if (m) {
+    const words: Record<string, number> = {
+      first: 1,
+      second: 2,
+      third: 3,
+      one: 1,
+      two: 2,
+      three: 3,
+      four: 4,
+      five: 5,
+      पहली: 1,
+      दूसरी: 2,
+      तीसरी: 3,
+      pehli: 1,
+      dusri: 2,
+      teesri: 3,
+    };
+    const n = m[2] || m[3] || m[6],
+      verb = m[1] || m[4] || m[5];
+    return {
+      type: /save|सेव/.test(verb)
+        ? "save"
+        : /read|पढ़ो/.test(verb)
+          ? "read"
+          : "apply",
+      index: (words[n] || Number(n)) - 1,
+    } as const;
+  }
+  return { type: "search", filters: parseSearch(input) } as const;
+}

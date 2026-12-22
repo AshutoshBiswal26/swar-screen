@@ -1,38 +1,39 @@
 # SwarScreen
 
-Voice and text interviews for frontline hiring, with English and Hindi/Hinglish prompts.
+[Job board](https://swar-screen.vercel.app/) · [Recruiter portal](https://swar-screen.vercel.app/#recruiter)
 
-## Recruiter and candidate workflow
+## Candidates
 
-1. Create a recruiter account with a unique username and a password of at least 12 characters. Save these securely. There is no email recovery.
-2. Set the role, city and default language, then create the interview. Only share the candidate link shown in the dashboard. The URL includes the entire `#join/…` fragment.
-3. Candidates open the HTTPS link without an account, enter a name or ID, choose a language and answer three questions. Rule-based follow-ups are optional. Candidates can edit their responses before submitting.
-4. Sign in with the original recruiter account, open My interviews and refresh results. The owner can permanently close a link while retaining submitted responses.
+Browse public jobs without signing in. Choose English or Hindi / Hinglish, tap **Speak** and try “Delivery jobs in Hyderabad above twenty thousand”, “Read job one”, “Save job two” or “Apply for job one”. Hindi examples include “हैदराबाद में डिलीवरी जॉब” and “पहली जॉब अप्लाई करो”. Search uses keyword, location, minimum monthly pay, experience and shift filters on SwarScreen listings. Numbers refer to the current results.
 
-Speech features depend on the device and browser. The browser may process speech online. SwarScreen stores submitted text, not microphone recordings. Names, IDs and responses are self-reported. Review the responses manually.
+Create a candidate account to save jobs and applications. In My profile, dictate each field or type. Always check contact details. The downloadable PDF uses image-based pages so mixed-script text keeps the browser's shaping. The structured text is available to recruiters inside SwarScreen.
 
-## Setup
+Review every field and the employer before sending. Tap Voice confirmation and say “Confirm application” or “आवेदन भेजो”. Saying “Cancel” aborts. If the browser does not provide speech recognition, use keyboard dictation with Search or the confirmation form. Use My applications to take a linked interview and refresh the stage. Edits to your saved profile do not change past applications.
 
-Use Node 22.14+ and run `npm ci`. For local development in PowerShell:
+## Recruiters
+
+Use I’m hiring to register or sign in. Accounts are separate from candidate accounts. Select **Publish on the public job board** to add a listing. Share the **job application link** to collect profiles and interviews together. The interview-only link works without candidate registration and stores standalone answers separately. Legacy private links remain unlisted. Update the application stage manually to inform candidates. Closing a listing prevents new applications and interviews while preserving the existing records.
+
+## Local setup and deployment
+
+Use Node 22.14+ and npm ci. For an isolated local database in PowerShell:
 
 ```powershell
 $env:SWAR_LOCAL_DB = "memory://"
 npm run dev
 ```
 
-Local PGlite memory resets on restart. To persist locally use a path under the ignored .swar-data directory. The original JSON demo links are not imported or available through the authenticated dashboard.
+Use a clean environment without DATABASE_URL or POSTGRES_URL for these tests. PGlite in memory resets on restart. For hosting, connect dedicated PostgreSQL via server-only DATABASE_URL or POSTGRES_URL with TLS. The app creates swar_ tables on first use. The production database is separate from previews. Vercel disables local storage.
 
-For hosted environments connect a dedicated PostgreSQL database through the server-only DATABASE_URL or POSTGRES_URL environment variable. Use the provider's pooled TLS URL. Set it before deploying to Vercel. Never expose it with a NEXT_PUBLIC_ prefix. The app creates its swar_ tables on first request and requires DDL privileges. Production on Vercel disables local storage. Keep preview databases separate from production.
-
-Recruiter registration is open. Database sessions expire after seven days. Closing a job does not delete candidate records. Set a retention and deletion process before collecting real candidate information. Do not use production credentials on local or untrusted preview builds.
-
-## Testing
-
-Run `npm run lint` and `npm run build`. Start a local server against an isolated test database, then run in a second PowerShell window:
+Run npm run lint and npm run build. Test against an isolated local instance in a second terminal:
 
 ```powershell
 $env:SWAR_TEST_URL = "http://127.0.0.1:3000"
-node --experimental-strip-types --test tests/interviews.mjs
+node --experimental-strip-types --test tests/interviews.mjs tests/market.mjs tests/voice.mjs
 ```
 
-The HTTP test creates synthetic accounts, a closed interview and two submissions. Without SWAR_TEST_URL only the follow-up tests run.
+Integration tests create synthetic accounts, temporarily publish a test listing, apply, verify access and close the listing. The speech test simulates browser recognition events.
+
+## Limitations
+
+Speech depends on device, language and browser support. The browser may process speech online. SwarScreen stores submitted text and profile details, not audio. Listing information and candidate statements are self-reported. Never pay a recruiter to apply. Password recovery, employer verification, automatic data deletion and external job board integrations are unavailable. Save credentials securely and set a retention process before collecting personal data.
