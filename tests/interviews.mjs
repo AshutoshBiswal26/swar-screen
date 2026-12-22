@@ -20,9 +20,9 @@ test("follow-ups change with the answer and language", () => {
 
 test("shared interview and private reports", {skip: !process.env.SWAR_TEST_URL}, async () => {
   let cookie = "";
-  async function post(body, status = 200) {
+  async function post(body, status = 200, origin = new URL(process.env.SWAR_TEST_URL).origin) {
     const r = await fetch(process.env.SWAR_TEST_URL + "/api/screen", {
-      method: "POST", headers: {Cookie:cookie,"Content-Type":"application/json"}, body: JSON.stringify(body)
+      method: "POST", headers: {Origin:origin,Cookie:cookie,"Content-Type":"application/json"}, body: JSON.stringify(body)
     });
     assert.equal(r.status,status,body.action);
     if(r.headers.has("set-cookie")) cookie=r.headers.get("set-cookie").split(";")[0];
@@ -30,6 +30,7 @@ test("shared interview and private reports", {skip: !process.env.SWAR_TEST_URL},
   }
   const job = {role:"Delivery Executive", city:"Pune", hi:false};
   const user = { username: "demo"+crypto.randomUUID().slice(0,12), password: crypto.randomUUID() };
+  await post({action:"create",...job},403,"https://example.invalid");
   await post({action:"create",...job},401);
   await post({action:"register",...user});
   const owner = cookie;

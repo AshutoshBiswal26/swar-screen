@@ -22,7 +22,8 @@ async function limited(bucket: string, max: number) {
 
 export async function POST(req: NextRequest) {
   const origin = req.headers.get("origin");
-  if (origin && origin !== req.nextUrl.origin && origin !== "https://" + req.headers.get("host")) return fail(403);
+  const protocol = process.env.VERCEL ? "https:" : req.nextUrl.protocol;
+  if (origin && origin !== protocol + "//" + req.headers.get("host")) return fail(403);
   if (req.headers.get("content-type")?.split(";")[0] !== "application/json") return fail(415);
   const raw = await req.text();
   if (raw.length>15000) return fail(413);
