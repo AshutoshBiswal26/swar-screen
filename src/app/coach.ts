@@ -47,10 +47,12 @@ function filters(v: unknown) {
 }
 export async function assist(b: Payload) {
   const resume = b.task === "resume";
-  const fallback = { mode: "local" };
+  const fallback = { mode: "local", reason: "configuration" };
   if (!process.env.VERCEL && !process.env.AI_GATEWAY_API_KEY) return fallback;
   try {
+    fallback.reason = "pricing";
     if (!(await free())) return fallback;
+    fallback.reason = "auth";
     const token =
       process.env.AI_GATEWAY_API_KEY || (await getVercelOidcToken());
     if (!token) return fallback;
@@ -71,6 +73,7 @@ export async function assist(b: Payload) {
             : [],
           latest: scrub(b.text),
         };
+    fallback.reason = "network";
     const res = await fetch(base + "chat/completions", {
       method: "POST",
       cache: "no-store",
@@ -87,18 +90,19 @@ export async function assist(b: Payload) {
         ],
         max_tokens: 1250,
         temperature: 0.15,
-        response_format: { type: "json_object" },
       }),
     });
     if (!res.ok) {
-      console.warn("Coach gateway status", res.status);
+      fallback.reason = "gateway-" + res.status;
       return fallback;
     }
+    fallback.reason = "format";
     const raw = (await res.json()).choices?.[0]?.message?.content;
     if (typeof raw !== "string") return fallback;
     const out = JSON.parse(
       raw.slice(raw.indexOf("{"), raw.lastIndexOf("}") + 1),
     );
+    fallback.reason = "validation";
     if (resume) {
       const draft = scrub(out.draft, 501).trim();
       if (
