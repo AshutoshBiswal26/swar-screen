@@ -10,6 +10,7 @@
   },
   "dependencies": {
     "@types/pg": "^8.23.1",
+    "@vercel/oidc": "^6.0.8",
     "next": "16.4.6",
     "pdf-lib": "^1.17.1",
     "pg": "^8.23.1",

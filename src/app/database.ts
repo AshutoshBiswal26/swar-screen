@@ -27,6 +27,9 @@ CREATE TABLE IF NOT EXISTS swar_profiles (
 CREATE TABLE IF NOT EXISTS swar_bookmarks (
   candidate text REFERENCES swar_users, job_id text REFERENCES swar_jobs, PRIMARY KEY(candidate,job_id)
 );
+CREATE TABLE IF NOT EXISTS swar_external_saves (
+ candidate text REFERENCES swar_users, listing text NOT NULL, PRIMARY KEY(candidate,listing)
+);
 CREATE TABLE IF NOT EXISTS swar_applications (
   ref text PRIMARY KEY, candidate text REFERENCES swar_users NOT NULL, job_id text REFERENCES swar_jobs NOT NULL,
   profile jsonb NOT NULL, stage text NOT NULL DEFAULT 'Applied', created timestamptz NOT NULL DEFAULT now(),

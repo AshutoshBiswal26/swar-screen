@@ -1,4 +1,4 @@
-import type { Post } from "./market";
+import type { Post, Profile } from "./market";
 
 export const clean = (s: string) =>
   s
@@ -29,6 +29,7 @@ const hindi: Record<string, string> = {
   बीस: "20",
   तीस: "30",
   पंद्रह: "15",
+  gurgaon: "gurugram",
   bangalore: "bengaluru",
   bombay: "mumbai",
   नाइट: "night",
@@ -51,11 +52,18 @@ const hindi: Record<string, string> = {
   fifty: "50",
 };
 const normalize = (s: string) =>
-  clean(s)
+  clean(s.replace(/[-()/]/g, " "))
     .split(" ")
     .map((t) => (Object.prototype.hasOwnProperty.call(hindi, t) ? hindi[t] : t))
     .join(" ");
-export const blank = { q: "", city: "", salary: "", years: "", shift: "" };
+export const blank = {
+  q: "",
+  city: "",
+  salary: "",
+  years: "",
+  shift: "",
+  remote: false,
+};
 export type Filters = typeof blank;
 export function parseSearch(input: string) {
   const f = { ...blank };
@@ -99,7 +107,8 @@ export function matches(j: Post, f: Filters) {
       .every((s) => hay.includes(s)) &&
     normalize(j.city).includes(normalize(f.city)) &&
     j.salary >= Number(f.salary) &&
-    (f.years === "" || j.years <= Number(f.years)) &&
+    (f.years === "" || (j.years >= 0 && j.years <= Number(f.years))) &&
+    (!f.remote || /\bremote\b|work from home/.test(hay)) &&
     (!f.shift || f.shift === j.shift)
   );
 }
@@ -145,4 +154,92 @@ export function command(input: string) {
     } as const;
   }
   return { type: "search", filters: parseSearch(input) } as const;
+}
+export function refine(input: string, previous: Filters) {
+  const t = normalize(input);
+  if (!t || /^(reset|clear filters|start over|show all jobs)$/.test(t))
+    return blank;
+  const city = t.match(
+    /\b(mumbai|delhi|chennai|hyderabad|bengaluru|pune|gurugram|noida|kolkata|ahmedabad|jaipur|kochi|indore|goa|lucknow|surat)\b/,
+  )?.[0];
+  const lpa = t.match(/\b(\d+) lpa\b/);
+  const f = parseSearch(
+    t
+      .replace(city || "", " ")
+      .replace(lpa?.[0] || "", " ")
+      .replace(
+        /\b(work from home|remote|only|instead|now|those|ones|what about|anywhere|any city|also|include office|any shift|any pay|new search)\b|सिर्फ|रिमोट/g,
+        " ",
+      ),
+  );
+  const base = t.includes("new search") ? blank : previous;
+  return {
+    q: f.q || base.q,
+    city: /anywhere|any city/.test(t) ? "" : city || base.city,
+    salary: lpa
+      ? String(Math.ceil((Number(lpa[1]) * 100000) / 12))
+      : t.includes("any pay")
+        ? ""
+        : f.salary || base.salary,
+    years: f.years || base.years,
+    shift: t.includes("any shift") ? "" : f.shift || base.shift,
+    remote: t.includes("include office")
+      ? false
+      : base.remote || /\bremote\b|work from home|रिमोट/.test(t),
+  };
+}
+export function fit(j: Post, p: Profile) {
+  const words = (s: string) =>
+    normalize(s.replace(/[,;:]|\band\b/gi, " "))
+      .split(" ")
+      .filter((w) => w.length > 1);
+  const title = words(j.role),
+    terms = new Set([...title, ...words(j.description)]);
+  const roles = words(p.role),
+    skills = [...new Set(words(p.skills))].filter((w) => terms.has(w));
+  const reasons: string[] = [];
+  let score = 0;
+  const overlap = roles.filter((w) => title.includes(w));
+  if (overlap.length) {
+    score += (40 * overlap.length) / roles.length;
+    reasons.push("Role · " + overlap.join(" "));
+  }
+  if (skills.length) {
+    score += Math.min(30, 10 * skills.length);
+    reasons.push("Skills · " + skills.slice(0, 3).join(", "));
+  }
+  if (
+    (p.locations || p.city)
+      .split(/[,;/]|\band\b/i)
+      .some(
+        (s) =>
+          s.trim() &&
+          normalize(j.city + " " + j.description).includes(normalize(s)),
+      )
+  ) {
+    score += 20;
+    reasons.push("Preferred location");
+  }
+  const pay = parseSearch(p.salary).salary;
+  if (pay && j.salary) {
+    if (j.salary >= Number(pay)) {
+      score += 10;
+      reasons.push("Meets pay target");
+    } else {
+      score -= 15;
+      reasons.push("Below pay target");
+    }
+  }
+  if (j.shift && normalize(p.shifts).includes(normalize(j.shift))) {
+    score += 10;
+    reasons.push("Preferred shift");
+  }
+  return { score, reasons };
+}
+export function polish(value: string) {
+  const text = value
+    .trim()
+    .replace(/\s+/g, " ")
+    .replace(/(^|[.!?] )([a-z])/g, (_, a, b) => a + b.toUpperCase());
+  return (text + (/[.!?।]$/.test(text) ? "" : ".")).slice(0, 500);
 }

@@ -1,5 +1,5 @@
 "use client";
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import {
   type Vacancy,
   type Profile,
@@ -12,7 +12,7 @@ import {
   money,
   stages,
 } from "./market";
-import { blank, command, matches } from "./speech";
+import { blank, refine, fit, polish, command, matches } from "./speech";
 import { Mic, say } from "./Mic";
 import { request } from "./client";
 import { Login } from "./Login";
@@ -57,6 +57,76 @@ export function Resume({ profile }: { profile: Profile }) {
           </div>
         ))}
     </dl>
+  );
+}
+function Enhance({ p, accept }: { p: Profile; accept: (s: string) => void }) {
+  const [cloud, opt] = useState(false),
+    [busy, wait] = useState(false),
+    [draft, edit] = useState(""),
+    [tip, note] = useState("");
+  async function improve() {
+    wait(true);
+    const res = cloud
+      ? await request({
+          action: "coach",
+          task: "resume",
+          consent: true,
+          experience: p.experience,
+          skills: p.skills,
+          target: p.role,
+        }).catch(() => null)
+      : null;
+    edit(res?.draft || polish(p.experience));
+    note(
+      res?.draft
+        ? "AI suggestion · " + res.tip
+        : "Local formatting · What task did you handle and what changed as a result? Include only facts you can verify.",
+    );
+    wait(false);
+  }
+  return (
+    <details className="coach">
+      <summary>Improve experience</summary>
+      <label>
+        <input
+          type="checkbox"
+          checked={cloud}
+          onChange={(e) => opt(e.target.checked)}
+        />{" "}
+        Use cloud AI for this draft
+      </label>
+      <p>
+        Shares experience, skills and preferred roles with a model provider that
+        may retain text for training. Remove personal details first. Local
+        formatting works without AI.
+      </p>
+      <button disabled={busy || !p.experience.trim()} onClick={improve}>
+        {busy ? "Drafting…" : "Suggest edits"}
+      </button>
+      {!p.experience.trim() && <p>Add work experience to begin.</p>}
+      {tip && (
+        <>
+          <p>{tip}</p>
+          <textarea
+            aria-label="Suggested experience"
+            maxLength={500}
+            value={draft}
+            onChange={(e) => edit(e.target.value)}
+          />
+          <p>Check every claim. Save your profile after accepting.</p>
+          <button
+            disabled={busy || !draft.trim()}
+            onClick={() => {
+              accept(draft);
+              note("");
+            }}
+          >
+            Accept edits
+          </button>{" "}
+          <button onClick={() => note("")}>Discard</button>
+        </>
+      )}
+    </details>
   );
 }
 function ProfileEditor({
@@ -139,6 +209,11 @@ function ProfileEditor({
         </button>
       </section>
       <section className="sheet">
+        <Enhance
+          key={JSON.stringify([p.experience, p.skills, p.role])}
+          p={p}
+          accept={(s) => update("experience", s)}
+        />
         <small>Résumé preview</small>
         <p>Choose any field to edit it. Only saved details can be submitted.</p>
         {fields.map((k, n) => (
@@ -241,7 +316,15 @@ export function Applicants({
   );
 }
 
-function summary({ job: j }: Vacancy) {
+function summary({ job: j, external }: Vacancy) {
+  if (external)
+    return [
+      j.role,
+      j.company,
+      j.city,
+      j.description,
+      "Pay and experience not verified. Apply on employer site.",
+    ].join(". ");
   return [
     j.role,
     j.company,
@@ -254,6 +337,18 @@ function summary({ job: j }: Vacancy) {
 }
 function JobInfo({ item }: { item: Vacancy }) {
   const j = item.job;
+  if (item.external)
+    return (
+      <>
+        <small>{item.external.source} · External</small>
+        <h2>{j.role}</h2>
+        <p>
+          {j.company} · {j.city}
+        </p>
+        <b>{j.description}</b>
+        <p>Check pay, shifts and experience on the employer site.</p>
+      </>
+    );
   return (
     <>
       <h2>{j.role}</h2>
@@ -283,19 +378,103 @@ export function Portal({ initial, focus }: { initial: Data; focus?: string }) {
     [busy, setBusy] = useState(false);
   const [single, only] = useState(focus);
   const {
-    jobs,
+    jobs: native,
     profile = empty,
     applications = [],
     saved = [],
     username,
   } = data;
+  const [feed, receive] = useState<{
+      jobs: Vacancy[];
+      failed: number;
+      stale?: boolean;
+    }>(),
+    [rank, sort] = useState(true),
+    [limit, more] = useState(12);
+  const [cloud, opt] = useState(false),
+    [turns, chat] = useState<{ text: string; answer: string }[]>([]),
+    [thinking, wait] = useState(false);
+  const sequence = useRef(0);
+  function resetChat() {
+    sequence.current++;
+    wait(false);
+    chat([]);
+    more(12);
+  }
+  useEffect(() => {
+    fetch("/api/external")
+      .then((r) => r.json())
+      .then(receive)
+      .catch(() => receive({ jobs: [], failed: 8 }));
+  }, []);
+  const jobs = [...native, ...(feed?.jobs || [])];
+  function find(f: typeof blank, id?: string) {
+    const list = jobs.filter(
+      (j) =>
+        (!id || j.id === id) &&
+        (tab !== "Saved jobs" || saved.includes(j.id)) &&
+        matches(j.job, f),
+    );
+    if (!username || !rank) return list;
+    return list
+      .map((j) => ({ j, score: fit(j.job, profile).score }))
+      .sort((a, b) => b.score - a.score)
+      .map((x) => x.j);
+  }
   const item = jobs.find((j) => j.id === pending);
-  const results = jobs.filter(
-    (j) =>
-      (!single || j.id === single) &&
-      (tab !== "Saved jobs" || saved.includes(j.id)) &&
-      matches(j.job, filters),
-  );
+  const results = find(filters, single);
+  async function search(s: string, spoken: boolean) {
+    const token = ++sequence.current;
+    setInput("");
+    wait(cloud);
+    const response = cloud
+      ? await request({
+          action: "coach",
+          task: "chat",
+          consent: true,
+          text: s,
+          hi,
+          filters,
+          history: turns.map((t) => t.text),
+          results: results.slice(0, 3).map(summary),
+        }).catch(() => null)
+      : null;
+    if (sequence.current !== token) return;
+    wait(false);
+    only(undefined);
+    more(12);
+    const f = response?.filters || refine(s, filters);
+    setFilters(f);
+    const found = find(f);
+    const answer =
+      (response?.reply ? "AI · " + response.reply : "Local search") +
+      " · " +
+      found.length +
+      " matches";
+    chat([...turns.slice(-2), { text: s, answer }]);
+    tell("");
+    if (spoken)
+      say(
+        [
+          response?.reply,
+          hi ? found.length + " नौकरी मिली।" : found.length + " jobs found.",
+          ...found
+            .slice(0, 3)
+            .map((j, n) =>
+              [
+                n + 1,
+                j.job.role,
+                j.job.city,
+                j.external ? "Employer site" : money(j.job.salary),
+              ].join(", "),
+            ),
+        ]
+          .filter(Boolean)
+          .join(". "),
+        hi,
+      );
+  }
+
   const applied = (id: string) => applications.some((a) => a.id === id);
   useEffect(() => () => window.speechSynthesis?.cancel(), []);
   function top() {
@@ -304,6 +483,7 @@ export function Portal({ initial, focus }: { initial: Data; focus?: string }) {
   }
   function switchTo(t: Tab) {
     top();
+    resetChat();
     choose(undefined);
     show(false);
     tell("");
@@ -340,6 +520,11 @@ export function Portal({ initial, focus }: { initial: Data; focus?: string }) {
   }
   function apply(j: Vacancy, d = data) {
     top();
+    if (j.external) {
+      choose(j.id);
+      show(true);
+      return;
+    }
     tell("");
     choose(j.id);
     if (!d.username) {
@@ -423,29 +608,9 @@ export function Portal({ initial, focus }: { initial: Data; focus?: string }) {
       return;
     }
     if (c.type === "search") {
-      only(undefined);
-      setInput(s);
-      setFilters(c.filters);
-      if (spoken) {
-        const found = jobs.filter(
-          (j) =>
-            (tab !== "Saved jobs" || saved.includes(j.id)) &&
-            matches(j.job, c.filters),
-        );
-        const spokenJobs = found
-          .slice(0, 3)
-          .map((j, n) =>
-            [n + 1, j.job.role, j.job.city, money(j.job.salary)].join(", "),
-          )
-          .join(". ");
-        say(
-          (hi
-            ? found.length + " नौकरी मिली। "
-            : found.length + " jobs found. ") + spokenJobs,
-          hi,
-        );
-      }
-      tell("Heard “" + s + "”. Adjust the filters below if needed.");
+      void search(s, spoken);
+      return;
+
       return;
     }
     if (c.type === "confirm" || c.type === "cancel") {
@@ -471,7 +636,12 @@ export function Portal({ initial, focus }: { initial: Data; focus?: string }) {
         reload={async () => {
           try {
             const d: Data = await request({ action: "market" });
-            if (saveAfterLogin && d.jobs.some((j) => j.id === saveAfterLogin)) {
+            if (
+              saveAfterLogin &&
+              [...d.jobs, ...(feed?.jobs || [])].some(
+                (j) => j.id === saveAfterLogin,
+              )
+            ) {
               await request({
                 action: "bookmark",
                 id: saveAfterLogin,
@@ -555,7 +725,26 @@ export function Portal({ initial, focus }: { initial: Data; focus?: string }) {
         </span>
       </div>
       {notice}
-      {review && item ? (
+      {review && item?.external ? (
+        <section className="panel">
+          <JobInfo item={item} />
+          <p>
+            Finish your application on {item.job.company}’s site. SwarScreen
+            won’t send your profile or track the outcome.
+          </p>
+          <a href={item.external.url} target="_blank" rel="noopener noreferrer">
+            Continue to employer ↗
+          </a>{" "}
+          <button
+            onClick={() => {
+              show(false);
+              choose(undefined);
+            }}
+          >
+            Back to jobs
+          </button>
+        </section>
+      ) : review && item ? (
         <section className="panel">
           <small>Review before sending</small>
           <JobInfo item={item} />
@@ -713,6 +902,84 @@ export function Portal({ initial, focus }: { initial: Data; focus?: string }) {
                 : "Try “Delivery jobs in Hyderabad”, “Read job one”, “Save job two” or “Apply for job one”."}
             </p>
           </section>
+          <section className="coach">
+            <label>
+              <input
+                type="checkbox"
+                checked={cloud}
+                onChange={(e) => {
+                  resetChat();
+                  opt(e.target.checked);
+                }}
+              />{" "}
+              Enable cloud AI for follow-ups
+            </label>
+            <p>
+              Shares your search conversation, filters and top listings with a
+              provider that may retain text for training. Avoid personal
+              details. Local search works without AI.
+            </p>
+            <div aria-live="polite">
+              {turns.map((t, n) => (
+                <article key={n}>
+                  <b>{t.text}</b>
+                  <p>{t.answer}</p>
+                </article>
+              ))}
+              {thinking && "Thinking…"}
+            </div>
+            <p>
+              Try “Engineer jobs in Bengaluru”, then “Only remote”. Clear
+              filters to start over.
+            </p>
+            <b>
+              {[
+                filters.q,
+                filters.city,
+                filters.salary && "Min ₹" + filters.salary + "/mo",
+                filters.years && filters.years + " yr experience",
+                filters.shift,
+                filters.remote && "Remote",
+              ]
+                .filter(Boolean)
+                .join(" · ")}
+            </b>
+          </section>
+          <div className="actions">
+            <label>
+              <input
+                type="checkbox"
+                checked={filters.remote}
+                onChange={(e) =>
+                  setFilters({ ...filters, remote: e.target.checked })
+                }
+              />{" "}
+              Remote only
+            </label>
+            {username && (
+              <label>
+                <input
+                  type="checkbox"
+                  checked={rank}
+                  onChange={(e) => sort(e.target.checked)}
+                />{" "}
+                Best matches first · based on My profile
+              </label>
+            )}
+          </div>
+          <p>
+            {!feed
+              ? "Loading employer listings…"
+              : feed.jobs.length +
+                " external openings" +
+                (feed.stale
+                  ? " · Cached listings"
+                  : feed.failed
+                    ? " · Some boards unavailable"
+                    : "")}{" "}
+            · External jobs with unknown pay, shift or experience are excluded
+            by those filters.
+          </p>{" "}
           <details className="options">
             <summary>
               Filters · Location, pay, experience & shift{" "}
@@ -769,6 +1036,7 @@ export function Portal({ initial, focus }: { initial: Data; focus?: string }) {
             <button
               onClick={() => {
                 setFilters(blank);
+                resetChat();
                 setInput("");
                 only(undefined);
                 tell("");
@@ -797,7 +1065,7 @@ export function Portal({ initial, focus }: { initial: Data; focus?: string }) {
             </section>
           )}
           <div className="cards">
-            {results.map((j, i) => (
+            {results.slice(0, limit).map((j, i) => (
               <section key={j.id}>
                 <header>
                   <small>Job {i + 1}</small>
@@ -806,9 +1074,18 @@ export function Portal({ initial, focus }: { initial: Data; focus?: string }) {
                   </button>
                 </header>
                 <JobInfo item={j} />
+                {username && rank && (
+                  <p className="match">
+                    {fit(j.job, profile).reasons.join(" · ")}
+                  </p>
+                )}
                 <div className="actions">
                   <button className="primary" onClick={() => apply(j)}>
-                    {applied(j.id) ? "View application" : "Apply"}
+                    {j.external
+                      ? "Apply externally ↗"
+                      : applied(j.id)
+                        ? "View application"
+                        : "Apply"}
                   </button>
                   <button disabled={busy} onClick={() => bookmark(j)}>
                     {saved.includes(j.id) ? "Unsave" : "Save job"}
@@ -833,6 +1110,9 @@ export function Portal({ initial, focus }: { initial: Data; focus?: string }) {
               </section>
             ))}
           </div>
+          {results.length > limit && (
+            <button onClick={() => more(limit + 12)}>Show more jobs</button>
+          )}
           <p>
             Job details are provided by recruiters. Verify the employer and
             never pay a fee to apply.

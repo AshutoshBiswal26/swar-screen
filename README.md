@@ -1,4 +1,4 @@
-# SwarScreen
+# SwarScreen 3.0
 
 [Job board](https://swar-screen.vercel.app/) · [Recruiter portal](https://swar-screen.vercel.app/#recruiter)
 
@@ -29,11 +29,19 @@ Run npm run lint and npm run build. Test against an isolated local instance in a
 
 ```powershell
 $env:SWAR_TEST_URL = "http://127.0.0.1:3000"
-node --experimental-strip-types --test tests/interviews.mjs tests/market.mjs tests/voice.mjs
+node --experimental-strip-types --test tests/interviews.mjs tests/market.mjs tests/voice.mjs tests/v3.mjs
 ```
 
 Integration tests create synthetic accounts, temporarily publish a test listing, apply, verify access and close the listing. The speech test simulates browser recognition events.
 
 ## Limitations
 
-Speech depends on device, language and browser support. The browser may process speech online. SwarScreen stores submitted text and profile details, not audio. Listing information and candidate statements are self-reported. Never pay a recruiter to apply. Password recovery, employer verification, automatic data deletion and external job board integrations are unavailable. Save credentials securely and set a retention process before collecting personal data.
+Speech depends on device, language and browser support. The browser may process speech online. SwarScreen stores submitted text and profile details, not audio. Listing information and candidate statements are self-reported. Never pay a recruiter to apply. Password recovery, employer verification, automatic data deletion and external application tracking are unavailable. Save credentials securely and set a retention process before collecting personal data.
+
+## Discovery and coaching
+
+Employer feeds use public Greenhouse and SmartRecruiters listings for India, cached for ten minutes. External saves refer to a listing ID and appear while it is in the feed. Finish external applications on the employer website. Only internal applications reach the recruiter portal.
+
+Try “Driver jobs in Pune”, then “Only night shifts”. Clear filters resets context. Signed-in users can toggle ranking based on preferred roles, skills, location, pay and shifts. In My profile, open Improve experience to preview and accept an edit before saving.
+
+Cloud suggestions require opt-in. The provider may retain submitted text for training. Keep personal data out of prompts. The server checks for zero input and output rates on the configured free model before using Vercel AI Gateway with deployment OIDC or a server-only AI_GATEWAY_API_KEY. Without access, local filtering and formatting remain available. The feed test requires network access. Check the reported AI mode separately when verifying a deployment.

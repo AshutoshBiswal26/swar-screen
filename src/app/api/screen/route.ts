@@ -3,6 +3,7 @@ import { promisify } from "node:util";
 import { NextRequest, NextResponse } from "next/server";
 import { languages, transcript, type Job, type Report } from "../../screen";
 import { complete, empty, fields, stages } from "../../market";
+import { assist } from "../../coach";
 import { query } from "../../database";
 
 const derive = promisify(scrypt);
@@ -112,6 +113,21 @@ export async function POST(req: NextRequest) {
     );
     const owner = String(account?.owner || "");
     const candidate = owner.startsWith("c:");
+    if (b.action === "coach") {
+      if (
+        b.consent !== true ||
+        !["chat", "resume"].includes(b.task) ||
+        !valid(b.task === "resume" ? b.experience : b.text, 500)
+      )
+        return fail();
+      if (b.task === "resume" && !candidate) return fail(401);
+      if (
+        (await limited("coach:" + ip, 20)) ||
+        (await limited("coach-total", 180))
+      )
+        return fail(429);
+      return ok(await assist(b));
+    }
     if (b.action === "market") {
       const jobs = await query(
         "SELECT id,job,active FROM swar_jobs WHERE active AND job->>'published'='true' ORDER BY created DESC",
@@ -122,7 +138,7 @@ export async function POST(req: NextRequest) {
         [owner],
       );
       const saved = await query(
-        "SELECT job_id FROM swar_bookmarks WHERE candidate=$1",
+        "SELECT job_id FROM swar_bookmarks WHERE candidate=$1 UNION SELECT listing FROM swar_external_saves WHERE candidate=$1",
         [owner],
       );
       const applications = await query(
@@ -162,6 +178,16 @@ export async function POST(req: NextRequest) {
       if (!valid(b.id)) return fail();
       if (b.action === "bookmark") {
         if (typeof b.save !== "boolean") return fail();
+        if (/^ext:[a-zA-Z]+:\d+$/.test(b.id)) {
+          if (b.save && (await limited("save:" + owner, 80))) return fail(429);
+          await query(
+            b.save
+              ? "INSERT INTO swar_external_saves VALUES($1,$2) ON CONFLICT DO NOTHING"
+              : "DELETE FROM swar_external_saves WHERE candidate=$1 AND listing=$2",
+            [owner, b.id],
+          );
+          return ok({});
+        }
         if (!b.save)
           await query(
             "DELETE FROM swar_bookmarks WHERE candidate=$1 AND job_id=$2",

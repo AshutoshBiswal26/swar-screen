@@ -34,7 +34,18 @@ export type Post = {
   description: string;
   published: true;
 };
-export type Vacancy = { id: string; job: Post; active: boolean };
+export type External = {
+  url: string;
+  source: "Greenhouse" | "SmartRecruiters";
+  date?: string;
+  remote: boolean;
+};
+export type Vacancy = {
+  id: string;
+  job: Post;
+  active: boolean;
+  external?: External;
+};
 export type Application = Vacancy & {
   ref: string;
   stage: string;

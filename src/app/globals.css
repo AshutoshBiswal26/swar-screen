@@ -505,3 +505,52 @@ dl {
     font-size: 22px;
   }
 }
+.market input[type="checkbox"] {
+  width: 1.1rem;
+  height: 1.1rem;
+  vertical-align: middle;
+  accent-color: #126656;
+}
+.market label:has(input[type="checkbox"]) {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  cursor: pointer;
+  min-height: 44px;
+}
+.coach {
+  margin: 1rem 0;
+  padding: 1rem;
+  border: 1px solid #c3ded4;
+  border-radius: 16px;
+  background: #f3faf7;
+  color: #173e36;
+  overflow-wrap: anywhere;
+}
+.coach p {
+  font-size: 0.9rem;
+  line-height: 1.5;
+  margin: 0.35rem 0 0.75rem;
+}
+.coach textarea {
+  width: 100%;
+  min-height: 9rem;
+}
+.coach article {
+  border-left: 3px solid #267662;
+  padding-left: 1rem;
+}
+.coach summary {
+  font-weight: bold;
+  cursor: pointer;
+}
+.market .match:not(:empty) {
+  color: #126656;
+  background: #ecfaf5;
+  border-radius: 8px;
+  padding: 0.6rem;
+  font-size: 0.88rem;
+}
+.market .cards section {
+  overflow-wrap: anywhere;
+}
