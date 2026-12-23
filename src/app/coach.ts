@@ -93,7 +93,22 @@ export async function assist(b: Payload) {
       }),
     });
     if (!res.ok) {
-      fallback.reason = "gateway-" + res.status;
+      const detail = await res.text();
+      const category = [
+        "payment method",
+        "credit card",
+        "payment",
+        "free tier",
+        "credits",
+        "allowlist",
+        "access policy",
+        "authentication",
+        "verification",
+        "provider",
+        "model",
+      ].find((term) => detail.toLowerCase().includes(term));
+      fallback.reason =
+        "gateway-" + res.status + (category ? "-" + category : "");
       return fallback;
     }
     fallback.reason = "format";
