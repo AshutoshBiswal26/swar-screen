@@ -1,6 +1,14 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { blank, refine, fit, matches, polish } from "../src/app/speech.ts";
+import {
+  discuss,
+  coachDraft,
+  blank,
+  refine,
+  fit,
+  matches,
+  polish,
+} from "../src/app/speech.ts";
 import { mapRow } from "../src/app/sources.ts";
 import { empty } from "../src/app/market.ts";
 const board = ["groww", "Groww", "job-boards.eu.greenhouse.io"];
@@ -119,3 +127,25 @@ test(
     assert.equal((await post("market")).saved, undefined);
   },
 );
+
+test("On-device job questions refer to the right results and resume edits preserve evidence", () => {
+  const jobs = [listing.job, { ...listing.job, role: "Driver", salary: 21000 }];
+  assert.match(discuss("compare these jobs", jobs, empty), /Driver/);
+  assert.match(
+    discuss("tell me more about the second job", jobs, empty),
+    /Driver/,
+  );
+  assert.match(discuss("which pays most", jobs, empty), /21,000/);
+  assert.match(
+    discuss("why this job", jobs, { ...empty, role: "Engineer" }),
+    /engineer/,
+  );
+  assert.equal(discuss("show delivery jobs in Pune", jobs, empty), "");
+  const p = {
+    ...empty,
+    experience: "I helped customers. I managed 2 stores.",
+    skills: "stores",
+  };
+  assert.equal(coachDraft(p).draft, "Helped customers. Managed 2 stores.");
+  assert.match(coachDraft(p).tip, /2 stores/);
+});

@@ -12,7 +12,15 @@ import {
   money,
   stages,
 } from "./market";
-import { blank, refine, fit, polish, command, matches } from "./speech";
+import {
+  blank,
+  refine,
+  fit,
+  discuss,
+  coachDraft,
+  command,
+  matches,
+} from "./speech";
 import { Mic, say } from "./Mic";
 import { request } from "./client";
 import { Login } from "./Login";
@@ -76,11 +84,12 @@ function Enhance({ p, accept }: { p: Profile; accept: (s: string) => void }) {
           target: p.role,
         }).catch(() => null)
       : null;
-    edit(res?.draft || polish(p.experience));
+    const local = coachDraft(p);
+    edit(res?.draft || local.draft);
     note(
       res?.draft
         ? "AI suggestion · " + res.tip
-        : "Local formatting · What task did you handle and what changed as a result? Include only facts you can verify.",
+        : (cloud ? "Cloud unavailable · " : "") + "On device · " + local.tip,
     );
     wait(false);
   }
@@ -98,7 +107,7 @@ function Enhance({ p, accept }: { p: Profile; accept: (s: string) => void }) {
       <p>
         Shares experience, skills and preferred roles with a model provider that
         may retain text for training. Remove personal details first. Local
-        formatting works without AI.
+        editing works on this device.
       </p>
       <button disabled={busy || !p.experience.trim()} onClick={improve}>
         {busy ? "Drafting…" : "Suggest edits"}
@@ -441,13 +450,27 @@ export function Portal({ initial, focus }: { initial: Data; focus?: string }) {
       : null;
     if (sequence.current !== token) return;
     wait(false);
-    only(undefined);
     more(12);
-    const f = response?.filters || refine(s, filters);
+    const local = response?.reply
+      ? ""
+      : discuss(
+          s,
+          results.map((j) => j.job),
+          profile,
+        );
+    const f = response?.filters || (local ? filters : refine(s, filters));
+    if (!local) only(undefined);
     setFilters(f);
-    const found = find(f);
+    const found = local ? results : find(f);
     const answer =
-      (response?.reply ? "AI · " + response.reply : "Local search") +
+      (response?.reply
+        ? "AI · " + response.reply
+        : (cloud ? "Cloud unavailable · " : "") +
+          "On device · " +
+          (local ||
+            (found.length
+              ? "Try “Compare these jobs” or “Why this job?”"
+              : "Try removing a filter."))) +
       " · " +
       found.length +
       " matches";
@@ -456,7 +479,7 @@ export function Portal({ initial, focus }: { initial: Data; focus?: string }) {
     if (spoken)
       say(
         [
-          response?.reply,
+          response?.reply || local,
           hi ? found.length + " नौकरी मिली।" : found.length + " jobs found.",
           ...found
             .slice(0, 3)
@@ -912,12 +935,12 @@ export function Portal({ initial, focus }: { initial: Data; focus?: string }) {
                   opt(e.target.checked);
                 }}
               />{" "}
-              Enable cloud AI for follow-ups
+              Try cloud AI when available
             </label>
             <p>
               Shares your search conversation, filters and top listings with a
               provider that may retain text for training. Avoid personal
-              details. Local search works without AI.
+              details. On-device search and coaching work without cloud access.
             </p>
             <div aria-live="polite">
               {turns.map((t, n) => (

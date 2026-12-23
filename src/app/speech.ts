@@ -243,3 +243,191 @@ export function polish(value: string) {
     .replace(/(^|[.!?] )([a-z])/g, (_, a, b) => a + b.toUpperCase());
   return (text + (/[.!?।]$/.test(text) ? "" : ".")).slice(0, 500);
 }
+
+// Small nearest-neighbour classifier. TF-IDF reduces the weight of words
+// shared across examples. Low-confidence turns go to normal filter parsing.
+const examples = {
+  compare: [
+    "compare these jobs",
+    "compare first and second",
+    "how do they compare",
+    "compare the top two",
+    "compare them",
+    "दोनों में अंतर",
+  ],
+  match: [
+    "why this job",
+    "why does this match my profile",
+    "which job suits me",
+    "why is this a good fit",
+    "why the second one",
+    "why was this recommended",
+  ],
+  pay: [
+    "which pays most",
+    "highest paying job",
+    "what is the salary",
+    "how much does it pay",
+    "tell me about the pay",
+    "how much do they offer",
+    "कितनी सैलरी है",
+  ],
+  detail: [
+    "tell me more about the first job",
+    "what about job two",
+    "more details",
+    "describe the second one",
+    "tell me about this one",
+    "पहली नौकरी बताओ",
+  ],
+  help: [
+    "how do i apply",
+    "how can i apply for this",
+    "what do i do next",
+    "how to apply",
+    "अप्लाई कैसे करें",
+  ],
+};
+const tokens = (value: string) => [
+  ...new Set(
+    normalize(value)
+      .split(" ")
+      .filter(
+        (w) =>
+          w &&
+          ![
+            "the",
+            "a",
+            "in",
+            "to",
+            "job",
+            "jobs",
+            "1",
+            "2",
+            "3",
+            "first",
+            "second",
+            "third",
+            "this",
+            "these",
+          ].includes(w),
+      ),
+  ),
+];
+const corpus = Object.entries(examples).flatMap(([intent, rows]) =>
+  rows.map((row) => ({ intent, words: tokens(row) })),
+);
+const weight = (word: string) =>
+  1 +
+  Math.log(
+    (1 + corpus.length) /
+      (1 + corpus.filter((row) => row.words.includes(word)).length),
+  );
+function classify(text: string) {
+  const query = tokens(text);
+  let best = 0.58,
+    kind = "";
+  const length = (words: string[]) =>
+    Math.sqrt(words.reduce((n, w) => n + weight(w) ** 2, 0));
+  const size = length(query);
+  if (!size) return "";
+  for (const { intent, words } of corpus) {
+    const common = words.filter((w) => query.includes(w));
+    if (
+      common.length < 2 &&
+      !["compare", "details", "describe", "recommended", "why"].includes(
+        common[0],
+      )
+    )
+      continue;
+    const score = length(common) ** 2 / (size * length(words));
+    if (score > best) {
+      best = score;
+      kind = intent;
+    }
+  }
+  return kind;
+}
+export function discuss(text: string, list: Post[], profile: Profile) {
+  const intent = classify(text);
+  if (!intent) return "";
+  const n = normalize(text).match(/\b(\d+)\b/)?.[1];
+  const index = n
+    ? Number(n) - 1
+    : /second|दूसरी/i.test(text)
+      ? 1
+      : /third|तीसरी/i.test(text)
+        ? 2
+        : 0;
+  const j = list[index];
+  if (!j) return "Choose a job number from your current results.";
+  const pay = (x: Post) =>
+    x.salary
+      ? "₹" + x.salary.toLocaleString("en-IN") + "/month"
+      : "pay unlisted";
+  const description = (x: Post) =>
+    [x.role, x.company, x.city, pay(x), x.shift, x.description.slice(0, 120)]
+      .filter(Boolean)
+      .join(" · ");
+  if (intent === "compare")
+    return list.length < 2
+      ? "I need two results to compare. Try clearing a filter."
+      : list
+          .slice(0, 2)
+          .map((x, i) => i + 1 + ". " + description(x))
+          .join(" / ");
+  if (intent === "match")
+    return (
+      j.role +
+      " — " +
+      (fit(j, profile).reasons.join(", ") ||
+        "No clear match yet. Check your skills and preferences in My profile.")
+    );
+  if (intent === "pay") {
+    if (/most|highest/i.test(text)) {
+      const high = list.reduce((a, b) => (b.salary > a.salary ? b : a));
+      return high.salary
+        ? "Highest listed pay · " + description(high)
+        : "None of these results list pay.";
+    }
+    return j.role + " · " + pay(j);
+  }
+  if (intent === "help")
+    return j.years < 0
+      ? "Choose Apply externally, then finish on the employer site."
+      : "Say Apply for job " +
+          (index + 1) +
+          ", review your profile and explicitly confirm to send.";
+  return description(j);
+}
+export function coachDraft(p: Profile) {
+  const raw = p.experience;
+  const draft = polish(
+    raw
+      .replace(
+        /(^|[.!?]\s+)i (was responsible for|am responsible for) /gi,
+        "$1Responsible for ",
+      )
+      .replace(
+        /(^|[.!?]\s+)i (managed|helped|worked|delivered|handled|trained|served|built|maintained|developed|supported|led|created|organized|assisted|processed|coordinated|designed|improved)\b/gi,
+        (_, a, b) => a + b[0].toUpperCase() + b.slice(1),
+      ),
+  );
+  const context = tokens(p.role + " " + p.skills);
+  const ranked = raw
+    .split(/[.!?।]\s+/)
+    .map((line) => ({
+      line,
+      score: tokens(line).filter((w) => context.includes(w)).length,
+    }))
+    .sort((a, b) => b.score - a.score);
+  const focus = ranked[0];
+  const tip = /first job|fresher/i.test(raw)
+    ? "Include a relevant project or volunteer task if you have one."
+    : focus.score
+      ? "For “" + focus.line.slice(0, 80) + "”, what outcome can you verify?"
+      : "Which task shows your " +
+        (p.skills.split(",")[0] || p.role || "preferred role") +
+        " experience? Add a concrete example if accurate.";
+  return { draft, tip };
+}
